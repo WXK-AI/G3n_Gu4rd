@@ -1,0 +1,17 @@
+{
+  "name": "gemini-prompt-reader",
+  "version": "1.0.0",
+  "description": "A minimal Chrome extension to extract user prompts from Google Gemini",
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch --mode development",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.2.1",
+    "@types/chrome": "^0.0.287",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

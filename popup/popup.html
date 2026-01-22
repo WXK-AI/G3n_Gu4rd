@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=400">
+  <title>Gemini Prompt Reader</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>📝 Live Prompt</h1>
+      <button id="refresh-btn" class="icon-btn" title="Refresh">🔄</button>
+    </header>
+
+    <div id="content">
+      <div id="loading" class="loading">
+        <span>Reading prompt...</span>
+      </div>
+
+      <div id="prompts-list" class="prompts-list hidden"></div>
+
+      <div id="empty-state" class="empty-state hidden">
+        <p>Input box is empty.</p>
+        <p class="hint">Start typing in <a href="https://gemini.google.com" target="_blank">Gemini</a> to see your
+          prompt here.</p>
+      </div>
+
+      <div id="error-state" class="error-state hidden">
+        <p>⚠️ Could not connect to Gemini.</p>
+        <p class="hint">Make sure you're on gemini.google.com</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="popup.ts"></script>
+</body>
+
+</html>

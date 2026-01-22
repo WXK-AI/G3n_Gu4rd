@@ -1,0 +1,40 @@
+{
+    "manifest_version": 3,
+    "name": "AI Prompt Reader",
+    "description": "Read prompts in real-time from Gemini and ChatGPT",
+    "version": "1.0.0",
+    "icons": {
+        "16": "public/icon-16.png",
+        "32": "public/icon-32.png",
+        "48": "public/icon-48.png",
+        "128": "public/icon-128.png"
+    },
+    "action": {
+        "default_popup": "popup/popup.html",
+        "default_icon": {
+            "32": "public/icon-32.png"
+        }
+    },
+    "permissions": [
+        "storage",
+        "activeTab"
+    ],
+    "host_permissions": [
+        "https://gemini.google.com/*",
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*"
+    ],
+    "content_scripts": [
+        {
+            "matches": [
+                "https://gemini.google.com/*",
+                "https://chatgpt.com/*",
+                "https://chat.openai.com/*"
+            ],
+            "js": [
+                "src/content.ts"
+            ],
+            "run_at": "document_idle"
+        }
+    ]
+}
