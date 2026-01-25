@@ -39,6 +39,10 @@ const filesSectionEl = document.getElementById('files-section')!;
 const filesListEl = document.getElementById('files-list')!;
 const clearFilesBtn = document.getElementById('clear-files-btn')!;
 
+// State Tracking
+let lastPromptText = '';
+let lastFilesSignature = '';
+
 /**
  * Check if URL is a supported AI platform
  */
@@ -96,6 +100,21 @@ async function copyToClipboard(text: string): Promise<boolean> {
  * Render the current prompt
  */
 function renderPrompt(prompt: CurrentPrompt, platformName: string): void {
+    // Check if content changed
+    // Check if content changed
+    if (prompt.text === lastPromptText) {
+        // Ensure we are not stuck in loading state even if content is same
+        if (prompt.text) {
+            showState('prompts');
+        } else if (emptyStateEl.classList.contains('hidden')) {
+            // Only show empty if not already showing (to match original logic, though simply showing 'empty' is safer)
+            showState('empty');
+        }
+        return;
+    }
+
+    lastPromptText = prompt.text;
+
     promptsListEl.innerHTML = '';
 
     if (!prompt.text) {
@@ -113,19 +132,26 @@ function renderPrompt(prompt: CurrentPrompt, platformName: string): void {
     const textEl = document.createElement('div');
     textEl.className = 'prompt-text';
     textEl.textContent = prompt.text;
-    textEl.title = prompt.text;
+    textEl.title = 'Click to expand/collapse';
+    textEl.style.cursor = 'pointer';
+
+    // Auto-expand if short, otherwise click to toggle
+    textEl.addEventListener('click', () => {
+        textEl.classList.toggle('expanded');
+    });
 
     const actionsEl = document.createElement('div');
     actionsEl.className = 'prompt-actions';
 
     const charCount = document.createElement('span');
     charCount.className = 'prompt-index';
-    charCount.textContent = `${prompt.text.length} chars`;
+    charCount.textContent = `${prompt.text.length} chars ${prompt.text.length > 100 ? '(Click text to expand)' : ''}`;
 
     const copyBtn = document.createElement('button');
     copyBtn.className = 'copy-btn';
     copyBtn.textContent = 'Copy';
-    copyBtn.addEventListener('click', async () => {
+    copyBtn.addEventListener('click', async (e) => {
+        e.stopPropagation(); // Prevent card click
         const success = await copyToClipboard(prompt.text);
         if (success) {
             copyBtn.textContent = 'Copied!';
@@ -173,7 +199,28 @@ function getFileIcon(type: string): string {
 /**
  * Render captured files
  */
+// Generate a unique signature for the file list
+function getFilesSignature(files: CapturedFile[]): string {
+    if (!files || files.length === 0) return 'empty';
+    return files.map(f => `${f.name}-${f.capturedAt}-${f.ocrStatus}-${f.extractedText?.length || 0}`).join('|');
+}
+
+/**
+ * Render captured files
+ */
 function renderFiles(files: CapturedFile[]): void {
+    const currentSignature = getFilesSignature(files);
+
+    if (currentSignature === lastFilesSignature) {
+        // Ensure files section is visible if we have files
+        if (files && files.length > 0) {
+            filesSectionEl.classList.remove('hidden');
+        }
+        return;
+    }
+
+    lastFilesSignature = currentSignature;
+
     if (!files || files.length === 0) {
         filesSectionEl.classList.add('hidden');
         return;
@@ -242,8 +289,10 @@ function renderFiles(files: CapturedFile[]): void {
 /**
  * Fetch current prompt from content script
  */
-async function fetchPrompt(): Promise<void> {
-    showState('loading');
+async function fetchPrompt(showLoading: boolean = true): Promise<void> {
+    if (showLoading) {
+        showState('loading');
+    }
 
     try {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -356,7 +405,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Auto-refresh every 1 second to show real-time updates
-    setInterval(fetchPrompt, 1000);
+    setInterval(() => fetchPrompt(false), 1000);
 });
 
 export { };

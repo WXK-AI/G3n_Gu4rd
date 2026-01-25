@@ -123,12 +123,19 @@ body {
   color: #202124;
   margin-bottom: 10px;
   word-break: break-word;
-  max-height: 150px;
-  overflow-y: auto;
+  max-height: 60px;
+  overflow-y: hidden;
   padding: 8px;
   background: white;
   border-radius: 4px;
   border: 1px solid #e8eaed;
+  transition: max-height 0.3s ease;
+  position: relative;
+}
+
+.prompt-text.expanded {
+  max-height: 300px;
+  overflow-y: auto;
 }
 
 .prompt-actions {
