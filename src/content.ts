@@ -31,8 +31,18 @@ interface CurrentPrompt {
     platform: 'gemini' | 'chatgpt' | 'unknown';
 }
 
+interface CapturedFile {
+    name: string;
+    type: string;
+    size: number;
+    lastModified: number;
+    preview: string | null; // base64 for images, text snippet for text files
+    capturedAt: number;
+}
+
 let currentPrompt: CurrentPrompt | null = null;
 let inputElement: HTMLElement | null = null;
+let capturedFiles: CapturedFile[] = [];
 
 /**
  * Detect which platform we're on
@@ -138,6 +148,90 @@ async function updateCurrentPrompt(): Promise<void> {
 }
 
 /**
+ * Format file size for display
+ */
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+/**
+ * Read file and generate preview
+ */
+async function readFilePreview(file: File): Promise<string | null> {
+    return new Promise((resolve) => {
+        // For images, create base64 preview
+        if (file.type.startsWith('image/')) {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+            return;
+        }
+
+        // For text files, read first 500 chars
+        if (file.type.startsWith('text/') || file.name.match(/\.(txt|md|json|js|ts|py|html|css|xml|csv)$/i)) {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const text = reader.result as string;
+                resolve(text.slice(0, 500) + (text.length > 500 ? '...' : ''));
+            };
+            reader.onerror = () => resolve(null);
+            reader.readAsText(file.slice(0, 1000));
+            return;
+        }
+
+        resolve(null);
+    });
+}
+
+/**
+ * Process and store a captured file
+ */
+async function captureFile(file: File): Promise<void> {
+    // Avoid duplicates by checking name and size
+    const exists = capturedFiles.some(
+        f => f.name === file.name && f.size === file.size
+    );
+    if (exists) return;
+
+    const preview = await readFilePreview(file);
+
+    const capturedFile: CapturedFile = {
+        name: file.name,
+        type: file.type || 'application/octet-stream',
+        size: file.size,
+        lastModified: file.lastModified,
+        preview,
+        capturedAt: Date.now(),
+    };
+
+    capturedFiles.push(capturedFile);
+
+    // Keep only last 10 files
+    if (capturedFiles.length > 10) {
+        capturedFiles = capturedFiles.slice(-10);
+    }
+
+    try {
+        await chrome.storage.local.set({ capturedFiles });
+        console.log(`[AI Prompt Reader] File captured: ${file.name} (${formatFileSize(file.size)})`);
+    } catch (error) {
+        console.error('[AI Prompt Reader] Failed to save file:', error);
+    }
+}
+
+/**
+ * Process FileList from various sources
+ */
+async function processFiles(files: FileList | File[]): Promise<void> {
+    for (const file of Array.from(files)) {
+        await captureFile(file);
+    }
+}
+
+/**
  * Attach input listeners to the input element
  */
 function attachInputListeners(element: HTMLElement): void {
@@ -175,10 +269,45 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
                 url: location.href,
                 platform: detectPlatform(),
             },
+            capturedFiles,
         });
+    }
+    if (message.type === 'clearFiles') {
+        capturedFiles = [];
+        chrome.storage.local.set({ capturedFiles: [] });
+        sendResponse({ success: true });
     }
     return true;
 });
+
+/**
+ * Set up file interception handlers
+ */
+function setupFileInterception(): void {
+    // 1. Monitor file input elements
+    document.addEventListener('change', (e) => {
+        const target = e.target as HTMLInputElement;
+        if (target.type === 'file' && target.files?.length) {
+            processFiles(target.files);
+        }
+    }, true);
+
+    // 2. Monitor drag-and-drop
+    document.addEventListener('drop', (e) => {
+        if (e.dataTransfer?.files?.length) {
+            processFiles(e.dataTransfer.files);
+        }
+    }, true);
+
+    // 3. Monitor paste events for files/images
+    document.addEventListener('paste', (e) => {
+        if (e.clipboardData?.files?.length) {
+            processFiles(e.clipboardData.files);
+        }
+    }, true);
+
+    console.log('[AI Prompt Reader] File interception enabled');
+}
 
 /**
  * Wait for and connect to the input element
@@ -218,6 +347,14 @@ function init(): void {
     console.log(`[AI Prompt Reader] Loaded on ${platform}`);
 
     connectToInput();
+    setupFileInterception();
+
+    // Load previously captured files from storage
+    chrome.storage.local.get(['capturedFiles']).then((data) => {
+        if (data.capturedFiles) {
+            capturedFiles = data.capturedFiles;
+        }
+    });
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {

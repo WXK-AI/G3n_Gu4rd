@@ -22,15 +22,23 @@
 
       <div id="prompts-list" class="prompts-list hidden"></div>
 
+      <div id="files-section" class="files-section hidden">
+        <div class="section-header">
+          <span>📎 Captured Files</span>
+          <button id="clear-files-btn" class="small-btn" title="Clear files">Clear</button>
+        </div>
+        <div id="files-list" class="files-list"></div>
+      </div>
+
       <div id="empty-state" class="empty-state hidden">
         <p>Input box is empty.</p>
-        <p class="hint">Start typing in <a href="https://gemini.google.com" target="_blank">Gemini</a> to see your
+        <p class="hint">Start typing in <a href="https://gemini.google.com" target="_blank">Gemini</a> or <a href="https://chatgpt.com" target="_blank">ChatGPT</a> to see your
           prompt here.</p>
       </div>
 
       <div id="error-state" class="error-state hidden">
-        <p>⚠️ Could not connect to Gemini.</p>
-        <p class="hint">Make sure you're on gemini.google.com</p>
+        <p>⚠️ Could not connect.</p>
+        <p class="hint">Make sure you're on Gemini or ChatGPT</p>
       </div>
     </div>
   </div>

@@ -11,6 +11,15 @@ interface CurrentPrompt {
     platform?: 'gemini' | 'chatgpt' | 'unknown';
 }
 
+interface CapturedFile {
+    name: string;
+    type: string;
+    size: number;
+    lastModified: number;
+    preview: string | null;
+    capturedAt: number;
+}
+
 // Supported domains
 const SUPPORTED_DOMAINS = [
     'gemini.google.com',
@@ -24,6 +33,9 @@ const promptsListEl = document.getElementById('prompts-list')!;
 const emptyStateEl = document.getElementById('empty-state')!;
 const errorStateEl = document.getElementById('error-state')!;
 const refreshBtn = document.getElementById('refresh-btn')!;
+const filesSectionEl = document.getElementById('files-section')!;
+const filesListEl = document.getElementById('files-list')!;
+const clearFilesBtn = document.getElementById('clear-files-btn')!;
 
 /**
  * Check if URL is a supported AI platform
@@ -135,6 +147,78 @@ function renderPrompt(prompt: CurrentPrompt, platformName: string): void {
 }
 
 /**
+ * Format file size for display
+ */
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+/**
+ * Get file type icon
+ */
+function getFileIcon(type: string): string {
+    if (type.startsWith('image/')) return '🖼️';
+    if (type.startsWith('video/')) return '🎥';
+    if (type.startsWith('audio/')) return '🎵';
+    if (type.includes('pdf')) return '📄';
+    if (type.includes('text') || type.includes('json')) return '📝';
+    if (type.includes('zip') || type.includes('rar')) return '📦';
+    return '📁';
+}
+
+/**
+ * Render captured files
+ */
+function renderFiles(files: CapturedFile[]): void {
+    if (!files || files.length === 0) {
+        filesSectionEl.classList.add('hidden');
+        return;
+    }
+
+    filesListEl.innerHTML = '';
+    filesSectionEl.classList.remove('hidden');
+
+    for (const file of files) {
+        const card = document.createElement('div');
+        card.className = 'file-card';
+
+        // Image preview or icon
+        if (file.preview && file.type.startsWith('image/')) {
+            const img = document.createElement('img');
+            img.className = 'file-preview';
+            img.src = file.preview;
+            img.alt = file.name;
+            card.appendChild(img);
+        } else {
+            const icon = document.createElement('span');
+            icon.className = 'file-icon';
+            icon.textContent = getFileIcon(file.type);
+            card.appendChild(icon);
+        }
+
+        const info = document.createElement('div');
+        info.className = 'file-info';
+
+        const name = document.createElement('div');
+        name.className = 'file-name';
+        name.textContent = file.name;
+        name.title = file.name;
+
+        const meta = document.createElement('div');
+        meta.className = 'file-meta';
+        meta.textContent = `${formatFileSize(file.size)} • ${file.type.split('/')[1] || 'file'}`;
+
+        info.appendChild(name);
+        info.appendChild(meta);
+        card.appendChild(info);
+
+        filesListEl.appendChild(card);
+    }
+}
+
+/**
  * Fetch current prompt from content script
  */
 async function fetchPrompt(): Promise<void> {
@@ -165,21 +249,46 @@ async function fetchPrompt(): Promise<void> {
                 showState('empty');
             }
         }
+
+        // Render files
+        if (response?.capturedFiles) {
+            renderFiles(response.capturedFiles);
+        } else {
+            const stored = await chrome.storage.local.get(['capturedFiles']);
+            renderFiles(stored.capturedFiles || []);
+        }
     } catch (error) {
         console.error('[AI Prompt Reader] Error:', error);
 
         // Try storage fallback
         try {
-            const stored = await chrome.storage.local.get(['currentPrompt']);
+            const stored = await chrome.storage.local.get(['currentPrompt', 'capturedFiles']);
             if (stored.currentPrompt?.text) {
                 const platformName = getPlatformName(stored.currentPrompt.url);
                 renderPrompt(stored.currentPrompt, platformName);
             } else {
                 showState('error');
             }
+            renderFiles(stored.capturedFiles || []);
         } catch {
             showState('error');
         }
+    }
+}
+
+/**
+ * Clear all captured files
+ */
+async function clearFiles(): Promise<void> {
+    try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.id) {
+            await chrome.tabs.sendMessage(tab.id, { type: 'clearFiles' });
+        }
+        await chrome.storage.local.set({ capturedFiles: [] });
+        renderFiles([]);
+    } catch (error) {
+        console.error('[AI Prompt Reader] Failed to clear files:', error);
     }
 }
 
@@ -190,6 +299,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // Refresh button
     refreshBtn.addEventListener('click', () => {
         fetchPrompt();
+    });
+
+    // Clear files button
+    clearFilesBtn.addEventListener('click', () => {
+        clearFiles();
     });
 
     // Auto-refresh every 1 second to show real-time updates
