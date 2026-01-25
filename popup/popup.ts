@@ -17,6 +17,8 @@ interface CapturedFile {
     size: number;
     lastModified: number;
     preview: string | null;
+    extractedText: string | null;
+    ocrStatus: 'pending' | 'processing' | 'done' | 'error' | 'skipped';
     capturedAt: number;
 }
 
@@ -208,12 +210,31 @@ function renderFiles(files: CapturedFile[]): void {
 
         const meta = document.createElement('div');
         meta.className = 'file-meta';
-        meta.textContent = `${formatFileSize(file.size)} • ${file.type.split('/')[1] || 'file'}`;
+
+        // Show OCR status in meta
+        let ocrBadge = '';
+        if (file.ocrStatus === 'processing') {
+            ocrBadge = ' • 🔄 OCR...';
+        } else if (file.ocrStatus === 'done') {
+            ocrBadge = ' • ✅ OCR';
+        } else if (file.ocrStatus === 'error') {
+            ocrBadge = ' • ❌ OCR';
+        }
+        meta.textContent = `${formatFileSize(file.size)} • ${file.type.split('/')[1] || 'file'}${ocrBadge}`;
 
         info.appendChild(name);
         info.appendChild(meta);
-        card.appendChild(info);
 
+        // Show extracted text if available
+        if (file.extractedText && file.ocrStatus === 'done') {
+            const textEl = document.createElement('div');
+            textEl.className = 'extracted-text';
+            textEl.textContent = file.extractedText.slice(0, 200) + (file.extractedText.length > 200 ? '...' : '');
+            textEl.title = file.extractedText;
+            info.appendChild(textEl);
+        }
+
+        card.appendChild(info);
         filesListEl.appendChild(card);
     }
 }

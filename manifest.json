@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "AI Prompt Reader",
-    "description": "Read prompts in real-time from Gemini and ChatGPT",
-    "version": "1.0.0",
+    "description": "Read prompts in real-time from Gemini and ChatGPT with OCR",
+    "version": "1.1.0",
     "icons": {
         "16": "public/icon-16.png",
         "32": "public/icon-32.png",
@@ -15,9 +15,14 @@
             "32": "public/icon-32.png"
         }
     },
+    "background": {
+        "service_worker": "src/background.ts",
+        "type": "module"
+    },
     "permissions": [
         "storage",
-        "activeTab"
+        "activeTab",
+        "offscreen"
     ],
     "host_permissions": [
         "https://gemini.google.com/*",
@@ -36,5 +41,19 @@
             ],
             "run_at": "document_idle"
         }
-    ]
+    ],
+    "web_accessible_resources": [
+        {
+            "resources": [
+                "models/*",
+                "assets/*"
+            ],
+            "matches": [
+                "<all_urls>"
+            ]
+        }
+    ],
+    "content_security_policy": {
+        "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+    }
 }

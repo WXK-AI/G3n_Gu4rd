@@ -37,6 +37,8 @@ interface CapturedFile {
     size: number;
     lastModified: number;
     preview: string | null; // base64 for images, text snippet for text files
+    extractedText: string | null; // OCR extracted text
+    ocrStatus: 'pending' | 'processing' | 'done' | 'error' | 'skipped';
     capturedAt: number;
 }
 
@@ -197,6 +199,7 @@ async function captureFile(file: File): Promise<void> {
     if (exists) return;
 
     const preview = await readFilePreview(file);
+    const isImage = file.type.startsWith('image/');
 
     const capturedFile: CapturedFile = {
         name: file.name,
@@ -204,6 +207,8 @@ async function captureFile(file: File): Promise<void> {
         size: file.size,
         lastModified: file.lastModified,
         preview,
+        extractedText: null,
+        ocrStatus: isImage && preview ? 'pending' : 'skipped',
         capturedAt: Date.now(),
     };
 
@@ -219,6 +224,58 @@ async function captureFile(file: File): Promise<void> {
         console.log(`[AI Prompt Reader] File captured: ${file.name} (${formatFileSize(file.size)})`);
     } catch (error) {
         console.error('[AI Prompt Reader] Failed to save file:', error);
+    }
+
+    // Run OCR for images asynchronously
+    if (isImage && preview) {
+        runOCR(capturedFile, preview);
+    }
+}
+
+/**
+ * Run OCR on an image via background script
+ */
+async function runOCR(file: CapturedFile, imageBase64: string): Promise<void> {
+    const fileIndex = capturedFiles.findIndex(f => f.name === file.name && f.capturedAt === file.capturedAt);
+    if (fileIndex === -1) return;
+
+    try {
+        capturedFiles[fileIndex].ocrStatus = 'processing';
+        await chrome.storage.local.set({ capturedFiles });
+
+        console.log(`[AI Prompt Reader] Requesting OCR for ${file.name}...`);
+
+        // Debug: Check runtime ID
+        if (!chrome.runtime?.id) {
+            throw new Error('Extension context invalidated (no runtime ID)');
+        }
+
+        console.log('[AI Prompt Reader] Sending message to background...');
+
+        // Send to background script for OCR processing
+        const response = await chrome.runtime.sendMessage({
+            type: 'runOCR',
+            imageBase64,
+        }).catch(err => {
+            console.error('[AI Prompt Reader] sendMessage failed:', err);
+            throw err;
+        });
+
+        console.log('[AI Prompt Reader] Received response from background:', response);
+
+
+        const text = response?.text || '[No response]';
+
+        capturedFiles[fileIndex].extractedText = text;
+        capturedFiles[fileIndex].ocrStatus = 'done';
+        await chrome.storage.local.set({ capturedFiles });
+
+        console.log(`[AI Prompt Reader] OCR complete for ${file.name}: "${text.slice(0, 50)}..."`);
+    } catch (error) {
+        console.error('[AI Prompt Reader] OCR failed:', error);
+        capturedFiles[fileIndex].ocrStatus = 'error';
+        capturedFiles[fileIndex].extractedText = `[Error: ${error instanceof Error ? error.message : 'Unknown'}]`;
+        await chrome.storage.local.set({ capturedFiles });
     }
 }
 

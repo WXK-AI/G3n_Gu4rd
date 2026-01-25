@@ -240,6 +240,22 @@ body {
   color: #80868b;
 }
 
+.extracted-text {
+  font-size: 11px;
+  color: #3c4043;
+  background: #e8f0fe;
+  border-radius: 4px;
+  padding: 4px 6px;
+  margin-top: 4px;
+  max-height: 60px;
+  overflow-y: auto;
+  cursor: pointer;
+}
+
+.extracted-text:hover {
+  background: #d2e3fc;
+}
+
 /* Utility */
 .hidden {
   display: none !important;
