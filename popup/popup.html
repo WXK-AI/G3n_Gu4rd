@@ -22,17 +22,26 @@
 
       <div id="prompts-list" class="prompts-list hidden"></div>
 
+      <!-- Files Section -->
       <div id="files-section" class="files-section hidden">
         <div class="section-header">
-          <span>📎 Captured Files</span>
-          <button id="clear-files-btn" class="small-btn" title="Clear files">Clear</button>
+          <h3>Captured Files</h3>
+          <button id="clear-files-btn" class="icon-btn" title="Clear All">🗑️</button>
         </div>
         <div id="files-list" class="files-list"></div>
       </div>
 
+      <!-- Benchmark Section -->
+      <div class="benchmark-section" style="margin-top: 10px; border-top: 1px solid #333; padding-top: 10px;">
+        <button id="benchmark-btn" class="action-btn" style="width: 100%; background: #444;">🚀 Run Speed
+          Benchmark</button>
+        <div id="benchmark-results" style="font-size: 11px; margin-top: 5px; white-space: pre-wrap; color: #aaa;"></div>
+      </div>
+
       <div id="empty-state" class="empty-state hidden">
         <p>Input box is empty.</p>
-        <p class="hint">Start typing in <a href="https://gemini.google.com" target="_blank">Gemini</a> or <a href="https://chatgpt.com" target="_blank">ChatGPT</a> to see your
+        <p class="hint">Start typing in <a href="https://gemini.google.com" target="_blank">Gemini</a> or <a
+            href="https://chatgpt.com" target="_blank">ChatGPT</a> to see your
           prompt here.</p>
       </div>
 

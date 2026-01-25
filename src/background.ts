@@ -67,6 +67,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true; // Keep channel open for async
     }
 
+    if (message.type === 'benchmark') {
+        ensureOffscreen().then(() => {
+            chrome.runtime.sendMessage({ type: 'benchmark' }).then(response => {
+                sendResponse(response);
+            }).catch(error => {
+                sendResponse({ results: { Error: error.message } });
+            });
+        });
+        return true;
+    }
+
     // Handle proxied logs from offscreen
     if (message.type === 'log') {
         const timestamp = new Date().toISOString().split('T')[1].slice(0, -1);
@@ -82,3 +93,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 console.log('[AI Prompt Reader] Background script loaded');
+
+export { };

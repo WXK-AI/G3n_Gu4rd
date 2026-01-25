@@ -327,6 +327,36 @@ document.addEventListener('DOMContentLoaded', () => {
         clearFiles();
     });
 
+    // Benchmark button
+    const benchmarkBtn = document.getElementById('benchmark-btn') as HTMLButtonElement;
+    const benchmarkResults = document.getElementById('benchmark-results')!;
+
+    benchmarkBtn.addEventListener('click', async () => {
+        benchmarkBtn.textContent = 'Running... (Wait ~5s)';
+        benchmarkBtn.disabled = true;
+        benchmarkResults.textContent = '';
+
+        try {
+            const response = await chrome.runtime.sendMessage({ type: 'benchmark' });
+            if (response && response.results) {
+                let text = '';
+                for (const [provider, result] of Object.entries(response.results)) {
+                    text += `${provider.toUpperCase()}:\n${result}\n\n`;
+                }
+                benchmarkResults.textContent = text;
+            } else {
+                benchmarkResults.textContent = 'No results returned.';
+            }
+        } catch (e) {
+            benchmarkResults.textContent = 'Error: ' + (e instanceof Error ? e.message : String(e));
+        } finally {
+            benchmarkBtn.textContent = '🚀 Run Speed Benchmark';
+            benchmarkBtn.disabled = false;
+        }
+    });
+
     // Auto-refresh every 1 second to show real-time updates
     setInterval(fetchPrompt, 1000);
 });
+
+export { };

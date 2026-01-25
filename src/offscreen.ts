@@ -74,7 +74,19 @@ async function loadDictionary(): Promise<string[]> {
 /**
  * Initialize ONNX models
  */
-async function initModels(): Promise<boolean> {
+async function initModels(provider: string = 'auto'): Promise<boolean> {
+    // If requesting specific provider, force re-init
+    if (provider !== 'auto') {
+        if (detSession) {
+            try { await detSession.release(); } catch (e) { }
+            detSession = null;
+        }
+        if (recSession) {
+            try { await recSession.release(); } catch (e) { }
+            recSession = null;
+        }
+    }
+
     if (detSession && recSession) return true;
 
     try {
@@ -83,15 +95,53 @@ async function initModels(): Promise<boolean> {
         // Disable multi-threading to avoid SharedArrayBuffer issues
         ort.env.wasm.numThreads = 1;
 
-        console.log('[OCR Offscreen] Loading detection model...');
+        // Disable verbose logging after verification
+        // ort.env.logLevel = 'verbose';
+
+        const providers = provider === 'auto'
+            ? ['webgpu', 'webgl', 'wasm']
+            : [provider];
+
+        console.log(`[OCR Offscreen] Loading models with provider: ${provider} (${providers.join(',')})...`);
+
         detSession = await ort.InferenceSession.create(DET_MODEL_URL, {
-            executionProviders: ['wasm'],
+            executionProviders: providers,
         });
 
-        console.log('[OCR Offscreen] Loading recognition model...');
         recSession = await ort.InferenceSession.create(REC_MODEL_URL, {
-            executionProviders: ['wasm'],
+            executionProviders: providers,
         });
+
+        // Environment checks
+        const hasWebGPU = typeof navigator.gpu !== 'undefined';
+        const hasWebGL = (() => {
+            try {
+                const canvas = new OffscreenCanvas(1, 1);
+                return !!canvas.getContext('webgl');
+            } catch (e) {
+                return false;
+            }
+        })();
+
+        console.log(`[OCR Offscreen] Environment Check - WebGPU: ${hasWebGPU}, WebGL: ${hasWebGL}`);
+
+        // Try to identify the provider from internal properties
+        try {
+            // Attempt to get backend name
+            // @ts-ignore
+            let detProvider = (detSession as any).handler?.backendName || (detSession as any).executionProvider || 'unknown';
+
+            // Heuristic explanation for the user
+            if (detProvider === 'unknown' && hasWebGPU) {
+                detProvider = 'unknown (Likely WebGPU/JSEP)';
+            }
+
+            proxyLog('log', [`[OCR INFO] Active Provider: ${detProvider}`]);
+            proxyLog('log', [`[OCR INFO] Hardware Acceleration: WebGPU=${hasWebGPU}, WebGL=${hasWebGL}`]);
+
+        } catch (e) {
+            console.log('[OCR Offscreen] Error checking provider:', e);
+        }
 
         await loadDictionary();
         console.log('[OCR Offscreen] Models ready');
@@ -370,6 +420,61 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         });
         return true; // Keep channel open for async response
     }
+
+    if (message.type === 'benchmark') {
+        runBenchmark().then(results => {
+            sendResponse({ results });
+        });
+        return true;
+    }
 });
+
+/**
+ * Run benchmark for all providers
+ */
+async function runBenchmark(): Promise<Record<string, string>> {
+    const providers = ['webgpu', 'webgl', 'wasm'];
+    const results: Record<string, string> = {};
+
+    // Create a dummy image for testing
+    const canvas = new OffscreenCanvas(640, 480);
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, 640, 480);
+    ctx.fillStyle = 'black';
+    ctx.font = '30px Arial';
+    ctx.fillText('Benchmark Test Text', 50, 50);
+    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    const reader = new FileReader();
+    const base64 = await new Promise<string>(resolve => {
+        reader.onload = () => resolve(reader.result as string);
+        reader.readAsDataURL(blob);
+    });
+
+    console.log('[OCR Offscreen] Starting benchmark...');
+
+    for (const provider of providers) {
+        try {
+            console.log(`[OCR Offscreen] Benchmarking ${provider}...`);
+            const startInit = performance.now();
+            await initModels(provider);
+            const initTime = Math.round(performance.now() - startInit);
+
+            const startInfer = performance.now();
+            await extractText(base64);
+            const inferTime = Math.round(performance.now() - startInfer);
+
+            results[provider] = `Init: ${initTime}ms | Infer: ${inferTime}ms`;
+            console.log(`[OCR Offscreen] ${provider}: ${results[provider]}`);
+        } catch (e) {
+            console.error(`[OCR Offscreen] ${provider} failed:`, e);
+            results[provider] = 'Failed';
+        }
+    }
+
+    // Restore auto mode
+    await initModels('auto');
+    return results;
+}
 
 console.log('[OCR Offscreen] Ready');
