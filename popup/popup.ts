@@ -272,11 +272,14 @@ function renderFiles(files: CapturedFile[]): void {
         info.appendChild(name);
         info.appendChild(meta);
 
-        // Show extracted text if available
-        if (file.extractedText && file.ocrStatus === 'done') {
+        // Show extracted text or error
+        if (file.extractedText && (file.ocrStatus === 'done' || file.ocrStatus === 'error')) {
             const textEl = document.createElement('div');
-            textEl.className = 'extracted-text';
+            textEl.className = file.ocrStatus === 'error' ? 'extracted-text error' : 'extracted-text';
             textEl.textContent = file.extractedText.slice(0, 200) + (file.extractedText.length > 200 ? '...' : '');
+            if (file.ocrStatus === 'error') {
+                textEl.style.color = '#ff6b6b';
+            }
             textEl.title = file.extractedText;
             info.appendChild(textEl);
         }

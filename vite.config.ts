@@ -20,6 +20,10 @@ export default defineConfig({
                     src: 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm',
                     dest: 'assets',
                 },
+                {
+                    src: 'node_modules/pdfjs-dist/build/pdf.worker.mjs',
+                    dest: 'assets',
+                },
             ],
         }),
     ],

@@ -184,6 +184,15 @@ async function readFilePreview(file: File): Promise<string | null> {
             return;
         }
 
+        // For PDFs, read as DataURL (base64) for processing
+        if (file.type === 'application/pdf' || file.name.match(/\.pdf$/i)) {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+            return;
+        }
+
         resolve(null);
     });
 }
@@ -206,9 +215,9 @@ async function captureFile(file: File): Promise<void> {
         type: file.type || 'application/octet-stream',
         size: file.size,
         lastModified: file.lastModified,
-        preview,
+        preview: file.type === 'application/pdf' ? null : preview, // DB quota optimization: Don't store PDF Base64
         extractedText: null,
-        ocrStatus: isImage && preview ? 'pending' : 'skipped',
+        ocrStatus: (isImage || file.type === 'application/pdf') && preview ? 'pending' : 'skipped',
         capturedAt: Date.now(),
     };
 
@@ -226,8 +235,8 @@ async function captureFile(file: File): Promise<void> {
         console.error('[AI Prompt Reader] Failed to save file:', error);
     }
 
-    // Run OCR for images asynchronously
-    if (isImage && preview) {
+    // Run OCR for images/PDFs asynchronously
+    if ((isImage || file.type === 'application/pdf') && preview) {
         runOCR(capturedFile, preview);
     }
 }

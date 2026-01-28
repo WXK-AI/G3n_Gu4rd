@@ -4,6 +4,10 @@
  */
 
 import * as ort from 'onnxruntime-web';
+import * as pdfjsLib from 'pdfjs-dist';
+
+// Configure PDF.js worker
+pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('assets/pdf.worker.mjs');
 
 // Proxy logs to background script
 const originalLog = console.log;
@@ -113,7 +117,7 @@ async function initModels(provider: string = 'auto'): Promise<boolean> {
         });
 
         // Environment checks
-        const hasWebGPU = typeof navigator.gpu !== 'undefined';
+        const hasWebGPU = typeof (navigator as any).gpu !== 'undefined';
         const hasWebGL = (() => {
             try {
                 const canvas = new OffscreenCanvas(1, 1);
@@ -153,24 +157,19 @@ async function initModels(provider: string = 'auto'): Promise<boolean> {
 }
 
 /**
- * Load image from base64
+ * Load image from base64 (uses createImageBitmap for offscreen compatibility)
  */
-async function loadImage(src: string): Promise<HTMLImageElement> {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = reject;
-        img.src = src;
-    });
+async function loadImage(src: string): Promise<ImageBitmap> {
+    // Fetch the base64 data and convert to blob
+    const response = await fetch(src);
+    const blob = await response.blob();
+    return await createImageBitmap(blob);
 }
 
 /**
  * Preprocess for detection
  */
-function preprocessForDetection(img: HTMLImageElement): { tensor: ort.Tensor; scale: number } {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d')!;
-
+function preprocessForDetection(img: ImageBitmap): { tensor: ort.Tensor; scale: number } {
     const scale = Math.min(DET_INPUT_SIZE / img.width, DET_INPUT_SIZE / img.height);
     const newWidth = Math.round(img.width * scale);
     const newHeight = Math.round(img.height * scale);
@@ -178,8 +177,8 @@ function preprocessForDetection(img: HTMLImageElement): { tensor: ort.Tensor; sc
     const paddedWidth = Math.ceil(newWidth / 32) * 32;
     const paddedHeight = Math.ceil(newHeight / 32) * 32;
 
-    canvas.width = paddedWidth;
-    canvas.height = paddedHeight;
+    const canvas = new OffscreenCanvas(paddedWidth, paddedHeight);
+    const ctx = canvas.getContext('2d')!;
 
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, paddedWidth, paddedHeight);
@@ -208,10 +207,7 @@ function preprocessForDetection(img: HTMLImageElement): { tensor: ort.Tensor; sc
 /**
  * Preprocess for recognition
  */
-function preprocessForRecognition(img: HTMLImageElement, box: number[][]): ort.Tensor {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d')!;
-
+function preprocessForRecognition(img: ImageBitmap, box: number[][]): ort.Tensor {
     const minX = Math.min(...box.map(p => p[0]));
     const maxX = Math.max(...box.map(p => p[0]));
     const minY = Math.min(...box.map(p => p[1]));
@@ -223,8 +219,8 @@ function preprocessForRecognition(img: HTMLImageElement, box: number[][]): ort.T
     const scale = REC_INPUT_HEIGHT / height;
     const newWidth = Math.max(Math.round(width * scale), 10);
 
-    canvas.width = newWidth;
-    canvas.height = REC_INPUT_HEIGHT;
+    const canvas = new OffscreenCanvas(newWidth, REC_INPUT_HEIGHT);
+    const ctx = canvas.getContext('2d')!;
 
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, newWidth, REC_INPUT_HEIGHT);
@@ -360,6 +356,7 @@ function extractBoxes(detOutput: Float32Array, dims: readonly number[], scale: n
     return boxes;
 }
 
+
 /**
  * Extract text from image
  */
@@ -368,6 +365,74 @@ async function extractText(imageBase64: string): Promise<string> {
         const initialized = await initModels();
         if (!initialized || !detSession || !recSession) {
             return '[OCR Error: Models not loaded]';
+        }
+
+        // Check if input is PDF
+        if (imageBase64.startsWith('data:application/pdf') || imageBase64.includes('application/pdf')) {
+            console.log('[OCR Offscreen] Detected PDF input');
+
+            // Load PDF document
+            const pdfData = await fetch(imageBase64).then(res => res.arrayBuffer());
+            const pdfBytes = new Uint8Array(pdfData);
+
+            console.log(`[OCR Offscreen] Loading PDF... (Size: ${pdfBytes.length})`);
+
+            if (!pdfjsLib.getDocument) {
+                throw new Error('pdfjsLib.getDocument is undefined. Import failed.');
+            }
+
+            // Disable worker - workers don't work in offscreen documents
+            const loadingTask = pdfjsLib.getDocument({
+                data: pdfBytes,
+                useWorkerFetch: false,
+                isEvalSupported: false,
+                useSystemFonts: true,
+            } as any);
+            const pdf = await loadingTask.promise;
+
+            const totalPages = pdf.numPages;
+            const MAX_PAGES = 20; // Limit for performance
+            const pagesToProcess = Math.min(totalPages, MAX_PAGES);
+
+            console.log(`[OCR Offscreen] PDF loaded with ${totalPages} pages (processing ${pagesToProcess})`);
+
+            const results: string[] = [];
+
+            // Process each page (with limit)
+            for (let i = 1; i <= pagesToProcess; i++) {
+                const pageStart = performance.now();
+                console.log(`[OCR Offscreen] Processing page ${i}/${pagesToProcess}...`);
+
+                try {
+                    const page = await pdf.getPage(i);
+
+                    // Use getTextContent - extracts text directly without rendering
+                    const textContent = await page.getTextContent();
+
+                    // Extract text from items
+                    const pageText = textContent.items
+                        .map((item: any) => item.str || '')
+                        .filter((s: string) => s.trim().length > 0)
+                        .join(' ');
+
+                    const pageTime = Math.round(performance.now() - pageStart);
+                    console.log(`[OCR Offscreen] Page ${i}/${pagesToProcess} done in ${pageTime}ms`);
+
+                    if (pageText.trim().length > 0) {
+                        results.push(`[Page ${i}]\n${pageText}`);
+                    }
+                } catch (pageError) {
+                    console.warn(`[OCR Offscreen] Page ${i} failed:`, pageError);
+                    results.push(`[Page ${i}]\n[Error processing page]`);
+                }
+            }
+
+            // Add truncation notice if there are more pages
+            if (totalPages > MAX_PAGES) {
+                results.push(`\n[Truncated: ${totalPages - MAX_PAGES} more pages not processed]`);
+            }
+
+            return results.join('\n\n') || '[No text extracted from PDF]';
         }
 
         const img = await loadImage(imageBase64);
