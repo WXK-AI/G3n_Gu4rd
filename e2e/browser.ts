@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const DIST = resolve(import.meta.dirname, '../dist');
-const COMMAND_TIMEOUT_MS = 120_000;
+const COMMAND_TIMEOUT_MS = 30_000;
 
 type Params = Record<string, unknown>;
 type Handler = (params: any, sessionId?: string) => void;
 
-export async function until<T>(what: string, check: () => Promise<T> | T, timeoutMs = 20_000): Promise<NonNullable<T>> {
+export async function until<T>(what: string, check: () => Promise<T> | T, timeoutMs = 10_000): Promise<NonNullable<T>> {
     const end = Date.now() + timeoutMs;
     for (;;) {
         const value = await check();
@@ -159,7 +159,7 @@ export class Browser {
         return this.attach(targetId);
     }
 
-    /** Opens a tab in which every request is answered with this page. */
+    /** Opens a tab in which every web request is answered with this page. */
     async openSite(url: string, html: string): Promise<Target> {
         const { targetId } = await this.send('Target.createTarget', { url: 'about:blank' });
         const page = await this.attach(targetId);
@@ -172,7 +172,7 @@ export class Browser {
                 body: Buffer.from(html).toString('base64'),
             }).catch(() => {});
         });
-        await page.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+        await page.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
         await page.send('Page.enable');
         await page.send('Page.navigate', { url });
         await until(`${url} to load`, () => page.evaluate<boolean>(

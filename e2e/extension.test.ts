@@ -11,7 +11,7 @@ import { Browser, until, type Target } from './browser.ts';
 import { createPdf } from './pdf.ts';
 
 const OUTPUT = resolve(import.meta.dirname, '../e2e-output');
-const EXTRACT_TIMEOUT_MS = 90_000;
+const EXTRACT_TIMEOUT_MS = 30_000;
 
 const GEMINI = `<!doctype html><title>Stand-in for Gemini</title>
     <rich-textarea><div class="ql-editor" contenteditable="true" role="textbox"><p><br></p></div></rich-textarea>
@@ -125,7 +125,7 @@ test('follows the prompt box after the site replaces it', async () => {
         document.body.prepend(box);
     })()`);
     await until('the new prompt box', async () =>
-        (await storage<{ text: string }>('currentPrompt')).text === 'After the swap');
+        (await storage<{ text: string } | undefined>('currentPrompt'))?.text === 'After the swap');
 });
 
 test('reads the text of a full-size screenshot', async () => {
