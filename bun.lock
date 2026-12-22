@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "gemini-prompt-reader",
+      "name": "ai-prompt-reader",
       "dependencies": {
         "onnxruntime-web": "^1.23.2",
         "pdfjs-dist": "^5.4.530",

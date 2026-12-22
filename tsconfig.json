@@ -10,13 +10,16 @@
         "moduleResolution": "bundler",
         "strict": true,
         "noEmit": true,
+        "allowImportingTsExtensions": true,
+        "erasableSyntaxOnly": true,
         "esModuleInterop": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
         "resolveJsonModule": true,
         "isolatedModules": true,
         "types": [
-            "chrome"
+            "chrome",
+            "vite/client"
         ]
     },
     "include": [
