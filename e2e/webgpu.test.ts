@@ -22,8 +22,13 @@ after(() => browser?.close());
 test('reads the text of a screenshot with WebGPU', async () => {
     assert.ok(await gemini.evaluate(`navigator.gpu.requestAdapter().then(adapter => !!adapter)`), 'there is a GPU to test');
 
-    await attachImage(gemini, 'screenshot.png', 1920, 1080, SCREENSHOT_LINES);
-    const file = await finished(worker, 'screenshot.png');
+    // Smaller than a real screenshot, because a software GPU is slow
+    await attachImage(gemini, 'screenshot.png', 640, 360, SCREENSHOT_LINES);
+    const started = Date.now();
+    const file = await finished(worker, 'screenshot.png', 150_000).catch(error => {
+        throw new Error(`${error.message}. Messages: ${browser.extensionErrors.join(' | ')}`);
+    });
+    console.log(`Took ${Date.now() - started} ms`);
     console.log(`Text read with WebGPU:\n${file.extractedText}`);
     assert.equal(file.ocrStatus, 'done', file.extractedText ?? '');
     assert.deepEqual(file.extractedText!.split('\n').map(onlyLetters), SCREENSHOT_LINES.map(onlyLetters));

@@ -18,6 +18,8 @@ interface Models {
 
 // More threads need SharedArrayBuffer, which this page doesn't have
 ort.env.wasm.numThreads = 1;
+// Its warnings about the processor would show up as errors of the extension
+ort.env.logLevel = 'error';
 
 let models: Models | null = null;
 /** Set once the GPU failed on this machine, so that later images don't try it again. */

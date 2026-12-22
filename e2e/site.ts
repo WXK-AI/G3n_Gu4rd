@@ -54,10 +54,10 @@ export const storage = <T>(worker: Target, key: string) => worker.evaluate<T>(
 export const files = async (worker: Target) => await storage<CapturedFile[] | undefined>(worker, 'capturedFiles') ?? [];
 
 /** Waits until a file is no longer waiting or being read. */
-export const finished = (worker: Target, name: string) => until(`${name} to be read`, async () => {
+export const finished = (worker: Target, name: string, timeoutMs = EXTRACT_TIMEOUT_MS) => until(`${name} to be read`, async () => {
     const file = (await files(worker)).find(f => f.name === name);
     return file && ['done', 'error'].includes(file.ocrStatus) ? file : null;
-}, EXTRACT_TIMEOUT_MS);
+}, timeoutMs);
 
 /** Recognition may get a space or a dot wrong, which these tests are not about. */
 export const onlyLetters = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
