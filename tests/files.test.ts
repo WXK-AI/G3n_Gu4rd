@@ -27,8 +27,8 @@ test('a text preview is cut and marked', () => {
     assert.equal(textPreview('half\uFFFD', false), 'half...');
 });
 
-test('a prompt keeps its lines apart', () => {
+test('a prompt keeps its lines and indentation', () => {
     assert.equal(normalizePrompt('one\n\n\n\ntwo'), 'one\n\ntwo');
-    assert.equal(normalizePrompt('  a \u00a0 b\t\r\n c '), 'a b\nc');
+    assert.equal(normalizePrompt('\nif x:  \r\n\u00a0 \u00a0 go()\t\n'), 'if x:\n    go()');
     assert.equal(normalizePrompt(null), '');
 });

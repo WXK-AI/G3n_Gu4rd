@@ -20,6 +20,7 @@ class FakeObserver {
 class FakeBox extends EventTarget {
     isConnected = true;
     innerText = '';
+    childNodes: { nodeName: string; innerText?: string }[] = [];
     listeners = 0;
     override addEventListener(...args: Parameters<EventTarget['addEventListener']>) {
         this.listeners++;
@@ -87,6 +88,18 @@ test('finds a box that appears later', async () => {
     firePage();
     await tick(300);
     assert.equal(box!.listeners, 3);
+});
+
+test('paragraphs are lines, and an empty paragraph is an empty line', () => {
+    const watcher = create();
+    watcher.start(page);
+    box!.innerText = 'one\n\ntwo\n\n\n\nthree'; // What a browser gives for these four <p>
+    box!.childNodes = ['one', 'two', '\n', 'three'].map(innerText => ({ nodeName: 'P', innerText }));
+    assert.equal(watcher.text(), 'one\ntwo\n\nthree');
+
+    box!.innerText = 'loose text';
+    box!.childNodes = [{ nodeName: '#text' }];
+    assert.equal(watcher.text(), 'loose text');
 });
 
 test('stop removes everything', () => {

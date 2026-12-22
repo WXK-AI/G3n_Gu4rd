@@ -101,11 +101,7 @@ test('follows the prompt and keeps its line breaks', async () => {
 });
 
 test('switching tabs many times adds no listeners', async () => {
-    const countListeners = async () => {
-        const { result } = await gemini.send('Runtime.evaluate', { expression: `document.querySelector('.ql-editor')` });
-        const { listeners } = await gemini.send('DOMDebugger.getEventListeners', { objectId: result.objectId });
-        return listeners.length;
-    };
+    const countListeners = () => gemini.countContentScriptListeners('.ql-editor');
     const atStart = await countListeners();
     assert.ok(atStart > 0, 'the extension listens to the prompt box');
 
@@ -192,12 +188,15 @@ test('the popup shows the prompt and files, runs the benchmark and clears the li
 
     await until('the prompt in the popup', async () => await text('.prompt-text') === 'After the swap');
     assert.match(await text('#files-list'), /retry\.png[\s\S]*Second attempt works/);
-    assert.deepEqual(
-        await popup.evaluate(`[document.documentElement.scrollWidth <= innerWidth, document.documentElement.scrollHeight <= innerHeight]`),
-        [true, true], 'nothing is cut off',
-    );
     const { data } = await popup.send('Page.captureScreenshot', { format: 'png' });
     await writeFile(resolve(OUTPUT, 'popup.png'), Buffer.from(data, 'base64'));
+
+    const size = await popup.evaluate<Record<string, number>>(`(() => {
+        const { scrollWidth, scrollHeight } = document.documentElement;
+        return { innerWidth, innerHeight, scrollWidth, scrollHeight, body: document.body.offsetHeight };
+    })()`);
+    console.log('Popup size:', JSON.stringify(size));
+    assert.ok(size.scrollWidth <= size.innerWidth && size.scrollHeight <= size.innerHeight, 'nothing is cut off');
 
     await popup.evaluate(`document.querySelector('#benchmark-btn').click()`);
     const results = await until('the benchmark', () => text('#benchmark-results'), EXTRACT_TIMEOUT_MS);

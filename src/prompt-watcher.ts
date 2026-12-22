@@ -6,6 +6,17 @@ import { normalizePrompt } from './files.ts';
 const FIND_DELAY_MS = 250;
 const READ_DELAY_MS = 150;
 const INPUT_EVENTS = ['input', 'keyup', 'paste'];
+const BLOCK_TAGS = /^(P|DIV|UL|OL|PRE|BLOCKQUOTE|H[1-6])$/;
+
+/** The text of an editor, in which every line that was typed is usually its own block. */
+function editorText(box: HTMLElement): string {
+    const nodes = [...box.childNodes];
+    const isBlock = (node: Node): node is HTMLElement => BLOCK_TAGS.test(node.nodeName);
+    // innerText of the whole box would put an empty line between two <p>
+    return nodes.length > 0 && nodes.every(isBlock)
+        ? nodes.map(node => node.innerText.replace(/\n+$/, '')).join('\n')
+        : box.innerText;
+}
 
 export class PromptWatcher {
     #find: () => HTMLElement | null;
@@ -51,8 +62,7 @@ export class PromptWatcher {
     text(): string {
         const box = this.#box;
         if (!box) return '';
-        // innerText has the line breaks between paragraphs, textContent joins them
-        return normalizePrompt('value' in box ? (box as HTMLTextAreaElement).value : box.innerText);
+        return normalizePrompt('value' in box ? (box as HTMLTextAreaElement).value : editorText(box));
     }
 
     #detach(): void {

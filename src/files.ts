@@ -33,12 +33,12 @@ export function textPreview(text: string, isWholeFile: boolean): string {
     return cut + (isWholeFile && clean.length <= TEXT_PREVIEW_CHARS ? '' : '...');
 }
 
-/** Collapses spaces but keeps line breaks, so that separate paragraphs don't run together. */
+/** Drops what the editor adds, but keeps lines and indentation, for example of pasted code. */
 export function normalizePrompt(text: string | null | undefined): string {
     return (text ?? '')
         .replace(/\r\n?/g, '\n')
-        .replace(/[^\S\n]+/g, ' ')
-        .replace(/ ?\n ?/g, '\n')
+        .replace(/\u00a0/g, ' ') // Editors use these to keep spaces next to each other
+        .replace(/[^\S\n]+$/gm, '')
         .replace(/\n{3,}/g, '\n\n')
-        .trim();
+        .replace(/^\n+|\n+$/g, '');
 }

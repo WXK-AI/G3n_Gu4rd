@@ -36,6 +36,16 @@ export class Target {
         return this.#browser.send(method, params, this.sessionId);
     }
 
+    /** Listeners that the content script has on an element. The page's own are not counted. */
+    async countContentScriptListeners(selector: string): Promise<number> {
+        const { result } = await this.send('Runtime.evaluate', {
+            expression: `document.querySelector('${selector}')`,
+            contextId: this.#browser.contentScriptOf(this.sessionId),
+        });
+        const { listeners } = await this.send('DOMDebugger.getEventListeners', { objectId: result.objectId });
+        return listeners.length;
+    }
+
     /** Runs an expression and returns its value, or throws what it threw. */
     async evaluate<T>(expression: string): Promise<T> {
         const { result, exceptionDetails } = await this.send('Runtime.evaluate', {
@@ -55,6 +65,7 @@ export class Browser {
     #nextId = 1;
     #waiting = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
     #handlers = new Map<string, Handler[]>();
+    #contentScripts = new Map<string, number>();
     /** Errors that extension pages and the worker reported. */
     readonly extensionErrors: string[] = [];
 
@@ -113,6 +124,11 @@ export class Browser {
 
         const browser = new Browser(child, profile, socket);
         browser.#recordErrors();
+        browser.on('Runtime.executionContextCreated', ({ context }, sessionId) => {
+            if (sessionId && context.auxData?.type === 'isolated' && context.origin.startsWith('chrome-extension://')) {
+                browser.#contentScripts.set(sessionId, context.id);
+            }
+        });
         await browser.send('Target.setDiscoverTargets', { discover: true });
         return browser;
     }
@@ -138,6 +154,12 @@ export class Browser {
 
     on(event: string, handler: Handler): void {
         this.#handlers.set(event, [...this.#handlers.get(event) ?? [], handler]);
+    }
+
+    contentScriptOf(sessionId: string): number {
+        const contextId = this.#contentScripts.get(sessionId);
+        if (contextId === undefined) throw new Error('The content script is not running in this tab.');
+        return contextId;
     }
 
     async targets(): Promise<{ targetId: string; type: string; url: string }[]> {
