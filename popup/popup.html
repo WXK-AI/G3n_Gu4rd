@@ -3,54 +3,48 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=400">
-  <title>Gemini Prompt Reader</title>
+  <meta name="viewport" content="width=device-width">
+  <title>AI Prompt Reader</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 
 <body>
-  <div class="container">
-    <header class="header">
-      <h1>📝 Live Prompt</h1>
-      <button id="refresh-btn" class="icon-btn" title="Refresh">🔄</button>
-    </header>
+  <header class="header">
+    <h1>📝 Live Prompt</h1>
+    <button id="refresh-btn" class="icon-btn" title="Refresh" aria-label="Refresh">🔄</button>
+  </header>
 
-    <div id="content">
-      <div id="loading" class="loading">
-        <span>Reading prompt...</span>
-      </div>
-
-      <div id="prompts-list" class="prompts-list hidden"></div>
-
-      <!-- Files Section -->
-      <div id="files-section" class="files-section hidden">
-        <div class="section-header">
-          <h3>Captured Files</h3>
-          <button id="clear-files-btn" class="icon-btn" title="Clear All">🗑️</button>
-        </div>
-        <div id="files-list" class="files-list"></div>
-      </div>
-
-      <!-- Benchmark Section -->
-      <div class="benchmark-section" style="margin-top: 10px; border-top: 1px solid #333; padding-top: 10px;">
-        <button id="benchmark-btn" class="action-btn" style="width: 100%; background: #444;">🚀 Run Speed
-          Benchmark</button>
-        <div id="benchmark-results" style="font-size: 11px; margin-top: 5px; white-space: pre-wrap; color: #aaa;"></div>
-      </div>
-
-      <div id="empty-state" class="empty-state hidden">
-        <p>Input box is empty.</p>
-        <p class="hint">Start typing in <a href="https://gemini.google.com" target="_blank">Gemini</a> or <a
-            href="https://chatgpt.com" target="_blank">ChatGPT</a> to see your
-          prompt here.</p>
-      </div>
-
-      <div id="error-state" class="error-state hidden">
-        <p>⚠️ Could not connect.</p>
-        <p class="hint">Make sure you're on Gemini or ChatGPT</p>
-      </div>
+  <main id="content">
+    <div id="loading" class="loading">
+      <span>Reading prompt...</span>
     </div>
-  </div>
+
+    <div id="prompts-list" class="prompts-list hidden"></div>
+
+    <div id="empty-state" class="empty-state hidden">
+      <p>The prompt box is empty.</p>
+      <p class="hint">Start typing in <a href="https://gemini.google.com" target="_blank">Gemini</a> or <a
+          href="https://chatgpt.com" target="_blank">ChatGPT</a> to see your prompt here.</p>
+    </div>
+
+    <div id="error-state" class="error-state hidden">
+      <p>⚠️ Could not connect.</p>
+      <p class="hint">Open Gemini or ChatGPT. If you are already there, reload the page.</p>
+    </div>
+
+    <section id="files-section" class="files-section hidden">
+      <div class="section-header">
+        <h2>Captured Files</h2>
+        <button id="clear-files-btn" class="small-btn" title="Remove all captured files">🗑️ Clear</button>
+      </div>
+      <div id="files-list" class="files-list"></div>
+    </section>
+
+    <section class="benchmark-section">
+      <button id="benchmark-btn" class="small-btn">🚀 Run Speed Benchmark</button>
+      <div id="benchmark-results" class="benchmark-results" role="status"></div>
+    </section>
+  </main>
 
   <script type="module" src="popup.ts"></script>
 </body>

@@ -1,97 +1,56 @@
 /**
- * Background Service Worker
- * Manages offscreen document for OCR processing
+ * Background service worker: owns the list of captured files and hands extraction work to the
+ * offscreen page.
  */
+import { FileStore } from './file-store.ts';
+import { errorMessage, warn } from './log.ts';
+import { hasOffscreen, sendToOffscreen } from './offscreen-host.ts';
+import type { Message } from './types.ts';
 
-let creatingOffscreen: Promise<void> | null = null;
+const store = new FileStore(chrome.storage.local);
+
+store.repair(hasOffscreen).catch(error => warn('Could not repair the file list:', error));
 
 /**
- * Create offscreen document if it doesn't exist
+ * Resolves once the offscreen page has accepted the work. The result comes back later as its own
+ * message, which wakes this worker if Chrome has stopped it by then.
  */
-async function ensureOffscreen(): Promise<void> {
-    const existingContexts = await chrome.runtime.getContexts({
-        contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
-        documentUrls: [chrome.runtime.getURL('src/offscreen.html')],
-    });
+async function captureFile({ file, kind, dataUrl }: Extract<Message, { type: 'captureFile' }>): Promise<void> {
+    if (!await store.add(file) || !kind || !dataUrl) return;
 
-    if (existingContexts.length > 0) {
-        return;
+    try {
+        await store.update(file.id, { ocrStatus: 'processing' });
+        await sendToOffscreen({ type: 'offscreen:extract', id: file.id, kind, dataUrl });
+    } catch (error) {
+        warn('Could not start text extraction:', error);
+        await store.update(file.id, { ocrStatus: 'error', extractedText: errorMessage(error) });
     }
-
-    if (creatingOffscreen) {
-        await creatingOffscreen;
-        return;
-    }
-
-    creatingOffscreen = chrome.offscreen.createDocument({
-        url: 'src/offscreen.html',
-        reasons: [chrome.offscreen.Reason.DOM_PARSER],
-        justification: 'Run ONNX OCR models which require DOM access',
-    });
-
-    await creatingOffscreen;
-    creatingOffscreen = null;
 }
 
-/**
- * Run OCR on an image via offscreen document
- */
-async function runOCR(imageBase64: string): Promise<string> {
-    await ensureOffscreen();
-
-    // Retry sending message up to 5 times (waitFor offscreen to be ready)
-    for (let i = 0; i < 5; i++) {
-        try {
-            const response = await chrome.runtime.sendMessage({
-                type: 'ocr',
-                imageBase64,
+function handle(message: Message, sender: chrome.runtime.MessageSender): Promise<unknown> | null {
+    switch (message.type) {
+        case 'captureFile':
+            return sender.tab ? captureFile(message) : null;
+        case 'extractResult':
+            return store.update(message.id, {
+                ocrStatus: message.ok ? 'done' : 'error',
+                extractedText: message.text,
             });
-            return response?.text || '[OCR Error: No response]';
-        } catch (e) {
-            console.log(`[Background] Failed to send to offscreen (attempt ${i + 1}/5). Waiting...`);
-            await new Promise(resolve => setTimeout(resolve, 500));
-        }
+        case 'clearFiles':
+            return store.clear();
+        case 'benchmark':
+            return sendToOffscreen({ type: 'offscreen:benchmark' });
+        default:
+            return null;
     }
-
-    return '[OCR Error: Communication failed - check console]';
 }
 
-// Listen for OCR requests from content script and logs from offscreen
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.type === 'runOCR' && sender.tab) {
-        runOCR(message.imageBase64).then(text => {
-            sendResponse({ text });
-        }).catch(error => {
-            sendResponse({ text: `[OCR Error: ${error.message}]` });
-        });
-        return true; // Keep channel open for async
-    }
-
-    if (message.type === 'benchmark') {
-        ensureOffscreen().then(() => {
-            chrome.runtime.sendMessage({ type: 'benchmark' }).then(response => {
-                sendResponse(response);
-            }).catch(error => {
-                sendResponse({ results: { Error: error.message } });
-            });
-        });
-        return true;
-    }
-
-    // Handle proxied logs from offscreen
-    if (message.type === 'log') {
-        const timestamp = new Date().toISOString().split('T')[1].slice(0, -1);
-        const prefix = `[Offscreen ${timestamp}]`;
-        if (message.level === 'error') {
-            console.error(prefix, message.message);
-        } else if (message.level === 'warn') {
-            console.warn(prefix, message.message);
-        } else {
-            console.log(prefix, message.message);
-        }
-    }
+chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
+    const work = handle(message, sender);
+    if (!work) return false;
+    work.then(
+        result => sendResponse(result ?? { ok: true }),
+        error => sendResponse({ error: errorMessage(error) }),
+    );
+    return true; // sendResponse is called later
 });
-
-console.log('[AI Prompt Reader] Background script loaded');
-
-export { };

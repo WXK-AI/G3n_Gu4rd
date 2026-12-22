@@ -1,0 +1,51 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+
+      # The branded Chrome no longer loads unpacked extensions from the command line, Chromium does
+      - name: Test the built extension in Chromium
+        run: |
+          export CHROME_PATH="$(command -v chromium || command -v chromium-browser)"
+          "$CHROME_PATH" --version
+          bun run test:e2e
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: popup-screenshot
+          path: e2e-output
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: extension
+          path: dist

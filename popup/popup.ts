@@ -1,192 +1,120 @@
 /**
- * Popup Script - AI Prompt Reader
- * 
- * Displays the current prompt being typed in real-time from Gemini or ChatGPT.
+ * Popup: shows the prompt in the current tab, the captured files and their text.
  */
+import { errorMessage, warn } from '../src/log.ts';
+import type { CapturedFile, CurrentPrompt, Message } from '../src/types.ts';
 
-interface CurrentPrompt {
-    text: string;
-    timestamp: number;
-    url: string;
-    platform?: 'gemini' | 'chatgpt' | 'unknown';
+const PLATFORMS: Record<string, string> = {
+    'gemini.google.com': 'Gemini',
+    'chatgpt.com': 'ChatGPT',
+    'chat.openai.com': 'ChatGPT',
+};
+
+const REFRESH_MS = 1000;
+const SHOWN_TEXT_CHARS = 200;
+
+const states = {
+    loading: byId('loading'),
+    prompts: byId('prompts-list'),
+    empty: byId('empty-state'),
+    error: byId('error-state'),
+};
+const filesSection = byId('files-section');
+const filesList = byId('files-list');
+const benchmarkBtn = byId<HTMLButtonElement>('benchmark-btn');
+const benchmarkResults = byId('benchmark-results');
+
+/** What is on screen. Rebuilding an unchanged card would undo a click on it. */
+let shownPrompt = '';
+
+function byId<T extends HTMLElement = HTMLElement>(id: string): T {
+    return document.getElementById(id) as T;
 }
 
-interface CapturedFile {
-    name: string;
-    type: string;
-    size: number;
-    lastModified: number;
-    preview: string | null;
-    extractedText: string | null;
-    ocrStatus: 'pending' | 'processing' | 'done' | 'error' | 'skipped';
-    capturedAt: number;
+function element<K extends keyof HTMLElementTagNameMap>(
+    tag: K, className: string, text = '',
+): HTMLElementTagNameMap[K] {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    return el;
 }
 
-// Supported domains
-const SUPPORTED_DOMAINS = [
-    'gemini.google.com',
-    'chatgpt.com',
-    'chat.openai.com',
-];
-
-// DOM Elements
-const loadingEl = document.getElementById('loading')!;
-const promptsListEl = document.getElementById('prompts-list')!;
-const emptyStateEl = document.getElementById('empty-state')!;
-const errorStateEl = document.getElementById('error-state')!;
-const refreshBtn = document.getElementById('refresh-btn')!;
-const filesSectionEl = document.getElementById('files-section')!;
-const filesListEl = document.getElementById('files-list')!;
-const clearFilesBtn = document.getElementById('clear-files-btn')!;
-
-// State Tracking
-let lastPromptText = '';
-let lastFilesSignature = '';
-
-/**
- * Check if URL is a supported AI platform
- */
-function isSupportedUrl(url: string | undefined): boolean {
-    if (!url) return false;
-    return SUPPORTED_DOMAINS.some(domain => url.includes(domain));
+function showState(state: keyof typeof states): void {
+    for (const [name, el] of Object.entries(states)) el.classList.toggle('hidden', name !== state);
 }
 
-/**
- * Get platform name from URL
- */
-function getPlatformName(url: string | undefined): string {
-    if (!url) return 'AI';
-    if (url.includes('gemini.google.com')) return 'Gemini';
-    if (url.includes('chatgpt.com') || url.includes('chat.openai.com')) return 'ChatGPT';
-    return 'AI';
+/** Name of the supported site at this address, or null. */
+function platformOf(url: string | undefined): string | null {
+    return url && URL.canParse(url) ? PLATFORMS[new URL(url).hostname] ?? null : null;
 }
 
-/**
- * Show a specific state and hide others
- */
-function showState(state: 'loading' | 'prompts' | 'empty' | 'error'): void {
-    loadingEl.classList.toggle('hidden', state !== 'loading');
-    promptsListEl.classList.toggle('hidden', state !== 'prompts');
-    emptyStateEl.classList.toggle('hidden', state !== 'empty');
-    errorStateEl.classList.toggle('hidden', state !== 'error');
-}
-
-/**
- * Copy text to clipboard
- */
-async function copyToClipboard(text: string): Promise<boolean> {
-    try {
-        await navigator.clipboard.writeText(text);
-        return true;
-    } catch {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.style.position = 'fixed';
-        textarea.style.left = '-9999px';
-        document.body.appendChild(textarea);
-        textarea.select();
-        try {
-            document.execCommand('copy');
-            return true;
-        } catch {
-            return false;
-        } finally {
-            textarea.remove();
-        }
-    }
-}
-
-/**
- * Render the current prompt
- */
-function renderPrompt(prompt: CurrentPrompt, platformName: string): void {
-    // Check if content changed
-    // Check if content changed
-    if (prompt.text === lastPromptText) {
-        // Ensure we are not stuck in loading state even if content is same
-        if (prompt.text) {
-            showState('prompts');
-        } else if (emptyStateEl.classList.contains('hidden')) {
-            // Only show empty if not already showing (to match original logic, though simply showing 'empty' is safer)
-            showState('empty');
-        }
+async function refreshPrompt(): Promise<void> {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    // Without access to the site, Chrome leaves the address out
+    const platform = platformOf(tab?.url);
+    if (!tab?.id || !platform) {
+        showState('error');
         return;
     }
 
-    lastPromptText = prompt.text;
+    let prompt: CurrentPrompt;
+    try {
+        const message: Message = { type: 'getPrompt' };
+        prompt = await chrome.tabs.sendMessage(tab.id, message);
+    } catch {
+        // The tab was open before the extension was installed or updated
+        showState('error');
+        return;
+    }
+    renderPrompt(prompt.text, platform);
+}
 
-    promptsListEl.innerHTML = '';
-
-    if (!prompt.text) {
+function renderPrompt(text: string, platform: string): void {
+    if (!text) {
+        shownPrompt = '';
         showState('empty');
         return;
     }
-
-    const card = document.createElement('div');
-    card.className = 'prompt-card';
-
-    const label = document.createElement('div');
-    label.className = 'prompt-label';
-    label.textContent = `📝 ${platformName} Prompt:`;
-
-    const textEl = document.createElement('div');
-    textEl.className = 'prompt-text';
-    textEl.textContent = prompt.text;
-    textEl.title = 'Click to expand/collapse';
-    textEl.style.cursor = 'pointer';
-
-    // Auto-expand if short, otherwise click to toggle
-    textEl.addEventListener('click', () => {
-        textEl.classList.toggle('expanded');
-    });
-
-    const actionsEl = document.createElement('div');
-    actionsEl.className = 'prompt-actions';
-
-    const charCount = document.createElement('span');
-    charCount.className = 'prompt-index';
-    charCount.textContent = `${prompt.text.length} chars ${prompt.text.length > 100 ? '(Click text to expand)' : ''}`;
-
-    const copyBtn = document.createElement('button');
-    copyBtn.className = 'copy-btn';
-    copyBtn.textContent = 'Copy';
-    copyBtn.addEventListener('click', async (e) => {
-        e.stopPropagation(); // Prevent card click
-        const success = await copyToClipboard(prompt.text);
-        if (success) {
-            copyBtn.textContent = 'Copied!';
-            copyBtn.classList.add('copied');
-            setTimeout(() => {
-                copyBtn.textContent = 'Copy';
-                copyBtn.classList.remove('copied');
-            }, 1500);
-        }
-    });
-
-    actionsEl.appendChild(charCount);
-    actionsEl.appendChild(copyBtn);
-
-    card.appendChild(label);
-    card.appendChild(textEl);
-    card.appendChild(actionsEl);
-
-    promptsListEl.appendChild(card);
+    if (text !== shownPrompt) {
+        shownPrompt = text;
+        states.prompts.replaceChildren(promptCard(text, platform));
+    }
     showState('prompts');
 }
 
-/**
- * Format file size for display
- */
-function formatFileSize(bytes: number): string {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+function promptCard(text: string, platform: string): HTMLElement {
+    const textEl = element('div', 'prompt-text', text);
+    textEl.title = 'Click to expand or collapse';
+    textEl.addEventListener('click', () => textEl.classList.toggle('expanded'));
+
+    const copyBtn = element('button', 'copy-btn', 'Copy');
+    copyBtn.addEventListener('click', async () => {
+        let copied = true;
+        await navigator.clipboard.writeText(text).catch(() => { copied = false; });
+        copyBtn.textContent = copied ? 'Copied!' : 'Copy failed';
+        copyBtn.classList.toggle('copied', copied);
+        setTimeout(() => {
+            copyBtn.textContent = 'Copy';
+            copyBtn.classList.remove('copied');
+        }, 1500);
+    });
+
+    const actions = element('div', 'prompt-actions');
+    actions.append(element('span', 'prompt-index', `${text.length} chars`), copyBtn);
+
+    const card = element('div', 'prompt-card');
+    card.append(element('div', 'prompt-label', `📝 ${platform} prompt`), textEl, actions);
+    return card;
 }
 
-/**
- * Get file type icon
- */
-function getFileIcon(type: string): string {
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fileIcon(type: string): string {
     if (type.startsWith('image/')) return '🖼️';
     if (type.startsWith('video/')) return '🎥';
     if (type.startsWith('audio/')) return '🎵';
@@ -196,219 +124,100 @@ function getFileIcon(type: string): string {
     return '📁';
 }
 
-/**
- * Render captured files
- */
-// Generate a unique signature for the file list
-function getFilesSignature(files: CapturedFile[]): string {
-    if (!files || files.length === 0) return 'empty';
-    return files.map(f => `${f.name}-${f.capturedAt}-${f.ocrStatus}-${f.extractedText?.length || 0}`).join('|');
-}
+const STATUS_LABELS: Record<CapturedFile['ocrStatus'], string> = {
+    pending: ' • 🔄 Waiting',
+    processing: ' • 🔄 Reading text',
+    done: ' • ✅ Text read',
+    error: ' • ❌ Not read',
+    skipped: '',
+};
 
-/**
- * Render captured files
- */
 function renderFiles(files: CapturedFile[]): void {
-    const currentSignature = getFilesSignature(files);
-
-    if (currentSignature === lastFilesSignature) {
-        // Ensure files section is visible if we have files
-        if (files && files.length > 0) {
-            filesSectionEl.classList.remove('hidden');
-        }
-        return;
-    }
-
-    lastFilesSignature = currentSignature;
-
-    if (!files || files.length === 0) {
-        filesSectionEl.classList.add('hidden');
-        return;
-    }
-
-    filesListEl.innerHTML = '';
-    filesSectionEl.classList.remove('hidden');
-
-    for (const file of files) {
-        const card = document.createElement('div');
-        card.className = 'file-card';
-
-        // Image preview or icon
-        if (file.preview && file.type.startsWith('image/')) {
-            const img = document.createElement('img');
-            img.className = 'file-preview';
-            img.src = file.preview;
-            img.alt = file.name;
-            card.appendChild(img);
-        } else {
-            const icon = document.createElement('span');
-            icon.className = 'file-icon';
-            icon.textContent = getFileIcon(file.type);
-            card.appendChild(icon);
-        }
-
-        const info = document.createElement('div');
-        info.className = 'file-info';
-
-        const name = document.createElement('div');
-        name.className = 'file-name';
-        name.textContent = file.name;
-        name.title = file.name;
-
-        const meta = document.createElement('div');
-        meta.className = 'file-meta';
-
-        // Show OCR status in meta
-        let ocrBadge = '';
-        if (file.ocrStatus === 'processing') {
-            ocrBadge = ' • 🔄 OCR...';
-        } else if (file.ocrStatus === 'done') {
-            ocrBadge = ' • ✅ OCR';
-        } else if (file.ocrStatus === 'error') {
-            ocrBadge = ' • ❌ OCR';
-        }
-        meta.textContent = `${formatFileSize(file.size)} • ${file.type.split('/')[1] || 'file'}${ocrBadge}`;
-
-        info.appendChild(name);
-        info.appendChild(meta);
-
-        // Show extracted text or error
-        if (file.extractedText && (file.ocrStatus === 'done' || file.ocrStatus === 'error')) {
-            const textEl = document.createElement('div');
-            textEl.className = file.ocrStatus === 'error' ? 'extracted-text error' : 'extracted-text';
-            textEl.textContent = file.extractedText.slice(0, 200) + (file.extractedText.length > 200 ? '...' : '');
-            if (file.ocrStatus === 'error') {
-                textEl.style.color = '#ff6b6b';
-            }
-            textEl.title = file.extractedText;
-            info.appendChild(textEl);
-        }
-
-        card.appendChild(info);
-        filesListEl.appendChild(card);
-    }
+    filesSection.classList.toggle('hidden', files.length === 0);
+    filesList.replaceChildren(...files.map(fileCard));
 }
 
-/**
- * Fetch current prompt from content script
- */
-async function fetchPrompt(showLoading: boolean = true): Promise<void> {
-    if (showLoading) {
-        showState('loading');
+function fileCard(file: CapturedFile): HTMLElement {
+    const card = element('div', 'file-card');
+
+    if (file.preview?.startsWith('data:image/')) {
+        const img = element('img', 'file-preview');
+        img.src = file.preview;
+        img.alt = '';
+        card.append(img);
+    } else {
+        card.append(element('span', 'file-icon', fileIcon(file.type)));
     }
 
-    try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const name = element('div', 'file-name', file.name);
+    name.title = file.name;
+    const kind = file.type.split('/')[1] || 'file';
+    const meta = element('div', 'file-meta',
+        `${formatFileSize(file.size)} • ${kind}${STATUS_LABELS[file.ocrStatus]}`);
 
-        // Check if we're on a supported platform
-        if (!tab?.id || !isSupportedUrl(tab.url)) {
-            showState('error');
-            return;
-        }
+    const info = element('div', 'file-info');
+    info.append(name, meta);
 
-        const platformName = getPlatformName(tab.url);
-
-        // Request current prompt from content script
-        const response = await chrome.tabs.sendMessage(tab.id, { type: 'getPrompts' });
-
-        if (response?.currentPrompt) {
-            renderPrompt(response.currentPrompt, platformName);
-        } else {
-            // Try getting from storage as fallback
-            const stored = await chrome.storage.local.get(['currentPrompt']);
-            if (stored.currentPrompt?.text) {
-                renderPrompt(stored.currentPrompt, platformName);
-            } else {
-                showState('empty');
-            }
-        }
-
-        // Render files
-        if (response?.capturedFiles) {
-            renderFiles(response.capturedFiles);
-        } else {
-            const stored = await chrome.storage.local.get(['capturedFiles']);
-            renderFiles(stored.capturedFiles || []);
-        }
-    } catch (error) {
-        console.error('[AI Prompt Reader] Error:', error);
-
-        // Try storage fallback
-        try {
-            const stored = await chrome.storage.local.get(['currentPrompt', 'capturedFiles']);
-            if (stored.currentPrompt?.text) {
-                const platformName = getPlatformName(stored.currentPrompt.url);
-                renderPrompt(stored.currentPrompt, platformName);
-            } else {
-                showState('error');
-            }
-            renderFiles(stored.capturedFiles || []);
-        } catch {
-            showState('error');
-        }
+    if (file.ocrStatus === 'done' || file.ocrStatus === 'error') {
+        const text = file.extractedText || 'No text found.';
+        const short = text.length > SHOWN_TEXT_CHARS ? text.slice(0, SHOWN_TEXT_CHARS) + '...' : text;
+        const textEl = element('div', `extracted-text ${file.ocrStatus}`, short);
+        textEl.title = text;
+        info.append(textEl);
     }
+
+    card.append(info);
+    return card;
 }
 
-/**
- * Clear all captured files
- */
+async function loadFiles(): Promise<void> {
+    const { capturedFiles } = await chrome.storage.local.get(['capturedFiles']);
+    renderFiles(capturedFiles ?? []);
+}
+
 async function clearFiles(): Promise<void> {
+    const message: Message = { type: 'clearFiles' };
+    await chrome.runtime.sendMessage(message);
+}
+
+async function runBenchmark(): Promise<void> {
+    const label = benchmarkBtn.textContent;
+    benchmarkBtn.textContent = 'Running, this can take a while...';
+    benchmarkBtn.disabled = true;
+    benchmarkResults.textContent = '';
+
     try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (tab?.id) {
-            await chrome.tabs.sendMessage(tab.id, { type: 'clearFiles' });
-        }
-        await chrome.storage.local.set({ capturedFiles: [] });
-        renderFiles([]);
+        const message: Message = { type: 'benchmark' };
+        const response = await chrome.runtime.sendMessage(message);
+        if (!response?.results) throw new Error(response?.error ?? 'No results returned.');
+        benchmarkResults.textContent = Object.entries(response.results)
+            .map(([provider, result]) => `${provider.toUpperCase()}: ${result}`)
+            .join('\n');
     } catch (error) {
-        console.error('[AI Prompt Reader] Failed to clear files:', error);
+        benchmarkResults.textContent = `Error: ${errorMessage(error)}`;
+    } finally {
+        benchmarkBtn.textContent = label;
+        benchmarkBtn.disabled = false;
     }
 }
 
-// Initialize
-document.addEventListener('DOMContentLoaded', () => {
-    fetchPrompt();
+/** Runs a task and logs a failure instead of leaving an unhandled rejection. */
+function attempt(task: () => Promise<void>): void {
+    task().catch(error => warn('Popup action failed:', error));
+}
 
-    // Refresh button
-    refreshBtn.addEventListener('click', () => {
-        fetchPrompt();
-    });
+byId('refresh-btn').addEventListener('click', () => {
+    showState('loading');
+    attempt(refreshPrompt);
+    attempt(loadFiles);
+});
+byId('clear-files-btn').addEventListener('click', () => attempt(clearFiles));
+benchmarkBtn.addEventListener('click', () => attempt(runBenchmark));
 
-    // Clear files button
-    clearFilesBtn.addEventListener('click', () => {
-        clearFiles();
-    });
-
-    // Benchmark button
-    const benchmarkBtn = document.getElementById('benchmark-btn') as HTMLButtonElement;
-    const benchmarkResults = document.getElementById('benchmark-results')!;
-
-    benchmarkBtn.addEventListener('click', async () => {
-        benchmarkBtn.textContent = 'Running... (Wait ~5s)';
-        benchmarkBtn.disabled = true;
-        benchmarkResults.textContent = '';
-
-        try {
-            const response = await chrome.runtime.sendMessage({ type: 'benchmark' });
-            if (response && response.results) {
-                let text = '';
-                for (const [provider, result] of Object.entries(response.results)) {
-                    text += `${provider.toUpperCase()}:\n${result}\n\n`;
-                }
-                benchmarkResults.textContent = text;
-            } else {
-                benchmarkResults.textContent = 'No results returned.';
-            }
-        } catch (e) {
-            benchmarkResults.textContent = 'Error: ' + (e instanceof Error ? e.message : String(e));
-        } finally {
-            benchmarkBtn.textContent = '🚀 Run Speed Benchmark';
-            benchmarkBtn.disabled = false;
-        }
-    });
-
-    // Auto-refresh every 1 second to show real-time updates
-    setInterval(() => fetchPrompt(false), 1000);
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.capturedFiles) renderFiles(changes.capturedFiles.newValue ?? []);
 });
 
-export { };
+attempt(refreshPrompt);
+attempt(loadFiles);
+setInterval(() => attempt(refreshPrompt), REFRESH_MS);
