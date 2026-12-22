@@ -6,25 +6,15 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import type { CapturedFile } from '../src/types.ts';
 import { Browser, until, type Target } from './browser.ts';
 import { createPdf } from './pdf.ts';
+import {
+    CHATGPT, GEMINI, SCREENSHOT_LINES,
+    attachImage, attachPdf, files, finished, onlyLetters, storage,
+} from './site.ts';
 
 const OUTPUT = resolve(import.meta.dirname, '../e2e-output');
 const EXTRACT_TIMEOUT_MS = 30_000;
-
-const GEMINI = `<!doctype html><title>Stand-in for Gemini</title>
-    <rich-textarea><div class="ql-editor" contenteditable="true" role="textbox"><p><br></p></div></rich-textarea>
-    <input type="file" multiple>`;
-const CHATGPT = `<!doctype html><title>Stand-in for ChatGPT</title>
-    <form><div id="prompt-textarea" class="ProseMirror" contenteditable="true"><p><br></p></div>
-    <input type="file" multiple></form>`;
-
-const SCREENSHOT_LINES = [
-    'Quarterly report for the Northern region',
-    'Total revenue: $48,250 (up 12% from last year)',
-    'Please review before Friday, 17 October',
-];
 
 let browser: Browser;
 let worker: Target;
@@ -41,48 +31,6 @@ before(async () => {
 
 after(() => browser?.close());
 
-const storage = <T>(key: string) => worker.evaluate<T>(
-    `chrome.storage.local.get('${key}').then(items => items['${key}'])`,
-);
-const files = async () => await storage<CapturedFile[] | undefined>('capturedFiles') ?? [];
-
-/** Attaches one file through the page's file input. `blob` is an expression that runs in the page. */
-function attach(page: Target, name: string, type: string, blob: string): Promise<void> {
-    return page.evaluate(`(async () => {
-        const transfer = new DataTransfer();
-        transfer.items.add(new File([${blob}], ${JSON.stringify(name)}, { type: '${type}' }));
-        const input = document.querySelector('input[type=file]');
-        input.files = transfer.files;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-        input.value = ''; // What the sites do, so that the same file can be picked again
-    })()`);
-}
-
-const attachPdf = (page: Target, name: string, pdf: Buffer) =>
-    attach(page, name, 'application/pdf', `Uint8Array.fromBase64
-        ? Uint8Array.fromBase64('${pdf.toString('base64')}')
-        : Uint8Array.from(atob('${pdf.toString('base64')}'), c => c.charCodeAt(0))`);
-
-/** Attaches a picture of a window with a few lines of text in it. */
-const attachImage = (page: Target, name: string, width: number, height: number, lines: string[]) =>
-    attach(page, name, 'image/png', `await (() => {
-        const canvas = new OffscreenCanvas(${width}, ${height});
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, ${width}, ${height});
-        ctx.fillStyle = '#202124';
-        ctx.font = '20px sans-serif';
-        ${JSON.stringify(lines)}.forEach((line, i) => ctx.fillText(line, 120, 200 + i * 48));
-        return canvas.convertToBlob({ type: 'image/png' });
-    })()`);
-
-const finished = (name: string) => until(`${name} to be read`, async () => {
-    const file = (await files()).find(f => f.name === name);
-    return file && ['done', 'error'].includes(file.ocrStatus) ? file : null;
-}, EXTRACT_TIMEOUT_MS);
-
-const onlyLetters = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-
 test('follows the prompt and keeps its line breaks', async () => {
     for (const [page, url] of [[gemini, 'https://gemini.google.com/app'], [chatgpt, 'https://chatgpt.com/']] as const) {
         await page.send('Page.bringToFront');
@@ -93,7 +41,7 @@ test('follows the prompt and keeps its line breaks', async () => {
         await page.send('Input.insertText', { text: 'Second line' });
 
         const prompt = await until(`the prompt on ${url}`, async () => {
-            const saved = await storage<{ text: string; url: string } | undefined>('currentPrompt');
+            const saved = await storage<{ text: string; url: string } | undefined>(worker, 'currentPrompt');
             return saved?.url === url && saved.text.includes('Second line') ? saved : null;
         });
         assert.equal(prompt.text, 'First line\nSecond line');
@@ -121,12 +69,12 @@ test('follows the prompt box after the site replaces it', async () => {
         document.body.prepend(box);
     })()`);
     await until('the new prompt box', async () =>
-        (await storage<{ text: string } | undefined>('currentPrompt'))?.text === 'After the swap');
+        (await storage<{ text: string } | undefined>(worker, 'currentPrompt'))?.text === 'After the swap');
 });
 
 test('reads the text of a full-size screenshot', async () => {
     await attachImage(gemini, 'screenshot.png', 1920, 1080, SCREENSHOT_LINES);
-    const file = await finished('screenshot.png');
+    const file = await finished(worker, 'screenshot.png');
     console.log(`Text read from the screenshot:\n${file.extractedText}`);
     assert.equal(file.ocrStatus, 'done', file.extractedText ?? '');
     const lines = file.extractedText!.split('\n');
@@ -140,14 +88,14 @@ test('reads PDFs, also Chinese ones without an embedded font', async () => {
         { font: 'Helvetica', lines: ['Invoice 2041 (final)', 'Due on 5 March'] },
         { font: 'STSong-Light', lines: ['你好世界'] },
     ]));
-    const file = await finished('report.pdf');
+    const file = await finished(worker, 'report.pdf');
     assert.equal(file.ocrStatus, 'done', file.extractedText ?? '');
     assert.equal(file.extractedText, '[Page 1]\nInvoice 2041 (final)\nDue on 5 March\n\n[Page 2]\n你好世界');
 });
 
 test('says when a PDF is damaged', async () => {
     await attachPdf(chatgpt, 'damaged.pdf', Buffer.from('%PDF-1.4 this is not a PDF'));
-    assert.equal((await finished('damaged.pdf')).ocrStatus, 'error');
+    assert.equal((await finished(worker, 'damaged.pdf')).ocrStatus, 'error');
 });
 
 test('keeps every file when two tabs attach at the same time, with the right text', async () => {
@@ -157,10 +105,10 @@ test('keeps every file when two tabs attach at the same time, with the right tex
         attachImage(i % 2 ? gemini : chatgpt, `${word}.png`, 640, 480, [`Picture ${word} here`])));
 
     for (const word of words) {
-        const file = await finished(`${word}.png`);
+        const file = await finished(worker, `${word}.png`);
         assert.equal(onlyLetters(file.extractedText!), onlyLetters(`Picture ${word} here`));
     }
-    assert.equal((await files()).length, words.length);
+    assert.equal((await files(worker)).length, words.length);
 });
 
 test('recovers when the offscreen page could not be started', async () => {
@@ -170,13 +118,13 @@ test('recovers when the offscreen page could not be started', async () => {
         chrome.offscreen.createDocument = () => Promise.reject(new Error('Simulated failure'));
     })()`);
     await attachImage(gemini, 'retry.png', 640, 480, ['Second attempt works']);
-    assert.equal((await finished('retry.png')).extractedText, 'Simulated failure');
+    assert.equal((await finished(worker, 'retry.png')).extractedText, 'Simulated failure');
     browser.extensionErrors.splice(0); // The warning about the simulated failure
 
     await worker.evaluate(`chrome.offscreen.createDocument = globalThis.realCreate, undefined`);
     await attachImage(gemini, 'retry.png', 640, 480, ['Second attempt works']);
     await until('the second attempt', async () =>
-        (await files()).some(f => f.name === 'retry.png' && f.ocrStatus === 'done'), EXTRACT_TIMEOUT_MS);
+        (await files(worker)).some(f => f.name === 'retry.png' && f.ocrStatus === 'done'), EXTRACT_TIMEOUT_MS);
 });
 
 test('the popup shows the prompt and files, runs the benchmark and clears the list', async () => {
@@ -204,13 +152,13 @@ test('the popup shows the prompt and files, runs the benchmark and clears the li
     assert.match(results, /^WASM: Load \d+ ms, read \d+ ms$/m);
 
     await popup.evaluate(`document.querySelector('#clear-files-btn').click()`);
-    await until('the list to be empty', async () => (await files()).length === 0);
+    await until('the list to be empty', async () => (await files(worker)).length === 0);
     assert.equal(await popup.evaluate(`document.querySelector('#files-section').classList.contains('hidden')`), true);
 });
 
 test('reads images again after a benchmark', async () => {
     await attachImage(chatgpt, 'after.png', 640, 480, ['Still working fine']);
-    assert.equal(onlyLetters((await finished('after.png')).extractedText!), 'stillworkingfine');
+    assert.equal(onlyLetters((await finished(worker, 'after.png')).extractedText!), 'stillworkingfine');
 });
 
 test('no extension page or worker reported an error', () => {

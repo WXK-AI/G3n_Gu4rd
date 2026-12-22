@@ -131,6 +131,7 @@ export class Browser {
                 browser.#contentScripts.set(sessionId, context.id);
             }
         });
+        browser.#watchOffscreenPages();
         await browser.send('Target.setDiscoverTargets', { discover: true });
         return browser;
     }
@@ -215,6 +216,18 @@ export class Browser {
             return;
         }
         for (const handler of this.#handlers.get(message.method) ?? []) handler(message.params, message.sessionId);
+    }
+
+    /** The extension opens these itself, so the errors in them are only seen by attaching at once. */
+    #watchOffscreenPages(): void {
+        const seen = new Set<string>();
+        const watch: Handler = ({ targetInfo: { targetId, url } }) => {
+            if (seen.has(targetId) || !url.endsWith('/src/offscreen.html')) return;
+            seen.add(targetId);
+            this.attach(targetId).catch(() => {});
+        };
+        this.on('Target.targetCreated', watch);
+        this.on('Target.targetInfoChanged', watch);
     }
 
     #recordErrors(): void {
