@@ -60,6 +60,5 @@ Raise `version` in `manifest.json` and `package.json` for every upload after the
 
 - [ ] Choose a license for this repository. Without one, others have no right to reuse the code.
 - [ ] Try the extension on the live Gemini and ChatGPT sites. The automatic test uses stand-in pages.
-- [ ] Look at the icon. It is a blue letter G, which could be mistaken for a Google product, and the store rejects icons that imply that.
 - [ ] Take at least one screenshot of 1280 x 800 pixels, and a promotional image of 440 x 280.
 - [ ] Register as a Chrome Web Store developer, which has a one-time fee, then upload the zip, fill in the forms and submit.

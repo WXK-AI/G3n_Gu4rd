@@ -64,6 +64,8 @@ After a rebuild, click the reload button on the extension card in `chrome://exte
 
 The browser test needs `CHROME_PATH` to point to Chromium or Chrome for Testing, because the regular Chrome no longer loads extensions from the command line. GitHub runs all of these checks on every pull request and on `main`, and keeps the tested build and a picture of the popup. The pages it uses are stand-ins, so it can't notice when Gemini or ChatGPT change.
 
+The icon is drawn by `tools/draw-icons.py`, which needs Python with Pillow. Run it only to change the icon.
+
 **Debugging:** open `chrome://extensions`, find the extension and click **service worker**, or **offscreen.html** while files are being read. Logs never contain prompt text, file names or extracted text.
 
 ## How it works
