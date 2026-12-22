@@ -7,7 +7,7 @@ import {
     type Box,
 } from './ocr-core.ts';
 
-export type Provider = 'webgpu' | 'webgl' | 'wasm';
+export type Provider = 'webgpu' | 'wasm';
 
 interface Models {
     provider: Provider;
@@ -16,7 +16,6 @@ interface Models {
     dictionary: string[];
 }
 
-ort.env.wasm.wasmPaths = chrome.runtime.getURL('assets/');
 // More threads need SharedArrayBuffer, which this page doesn't have
 ort.env.wasm.numThreads = 1;
 
@@ -144,7 +143,7 @@ export async function runBenchmark(): Promise<Record<Provider, string>> {
 
     const results = {} as Record<Provider, string>;
     try {
-        for (const provider of ['webgpu', 'webgl', 'wasm'] as const) {
+        for (const provider of ['webgpu', 'wasm'] as const) {
             try {
                 const start = performance.now();
                 const loaded = await loadModels(provider);

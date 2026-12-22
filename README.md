@@ -14,7 +14,7 @@ The extension's display name is **AI Prompt Reader** (`manifest.json`, version 1
   - shows the live prompt with a character count, click-to-expand and a Copy button
   - lists the files with their status and the first 200 characters of the extracted text (hover for all of it)
   - can clear the file list
-  - runs a speed benchmark that times model loading and reading on WebGPU, WebGL and WASM
+  - runs a speed benchmark that times model loading and reading on the GPU (WebGPU) and the CPU (WASM)
 - **Local processing.** Nothing is sent to a server. The models, the WASM files and the PDF worker are part of the extension.
 
 ## Requirements
@@ -58,8 +58,11 @@ The popup shows "Could not connect" when the active tab is not one of the suppor
 | `bun run build`     | Production build into `dist/`                                   |
 | `bun run typecheck` | Type-checks with `tsc --noEmit`                                 |
 | `bun run test`      | Unit tests with Node's own test runner                          |
+| `bun run test:e2e`  | Loads `dist/` in Chromium and uses it on stand-in pages (see below) |
 
 After a rebuild, click the reload button on the extension card in `chrome://extensions`.
+
+The browser test needs `CHROME_PATH` to point to Chromium or Chrome for Testing, because the regular Chrome no longer loads extensions from the command line. GitHub runs all of these checks on every pull request and on `main`, and keeps the tested build and a picture of the popup. The pages it uses are stand-ins, so it can't notice when Gemini or ChatGPT change.
 
 **Debugging:** open `chrome://extensions`, find the extension and click **service worker**, or **offscreen.html** while files are being read. Logs never contain prompt text, file names or extracted text.
 
