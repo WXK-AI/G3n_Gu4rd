@@ -90,7 +90,9 @@ export class Browser {
             '--no-first-run',
             '--no-default-browser-check',
             '--remote-debugging-port=0',
-            '--window-size=1280,900',
+            // The default screen is so small that Chrome shortens the popup
+            '--screen-info={1600x1200}',
+            '--window-size=1280,1000',
             // Every page is served by the test, so a request that gets out would be a fault
             '--host-resolver-rules=MAP * ~NOTFOUND',
             `--user-data-dir=${profile}`,
